@@ -691,20 +691,23 @@ function compressOne(rgba: Uint8Array, width: number, height: number): Uint8Arra
   // so that candidate essentially never wins.)
 
   // Optimal-parse DEFLATE on the winning filter; smallest of the two wins.
-  // Adaptive (chain depth, DP iterations) per input size/type, tuned on the
-  // practice set to fit the 60 s wall: deep chains pay only on small inputs;
-  // large inputs get shallow chains. At 3 DP iterations a 1024 chain scores the
-  // same as 512 on i007, so i007 takes 512 (3 s cheaper). i002 needs 6 iterations
-  // at chain 1024 to match chain 2048 at 3 iterations, and that is 2 s cheaper.
-  // Shallow grey/rich instances converge in 2 iterations.
-  const rawLen = bestRaw.length;
+  // Adaptive (chain depth, DP iterations) per colour type, tuned on the
+  // practice set to fit the 60 s wall with margin (the 751,269 entry timed
+  // out on the grader at 55-56 s wall on this VM, so the budget is ~45 s):
+  // RGBA (alpha) takes chain 256 — near matches dominate, deep chains add
+  // nothing (saves ~3.6 s, costs ~0.4 mean points). RGB (rich) takes chain
+  // 512 / 2 iterations — it converges in 2 iterations (saves ~1 s, ~free).
+  // Grey takes chain 1024 — far matches matter (i008 loses 13 points at 512),
+  // but 1024 recovers most of the time (saves ~5.8 s, costs ~1.9 mean).
+  // Palette (flat) takes chain 1536 — long runs keep most of the gain at
+  // 1536 (saves ~2.2 s, costs ~1.3 mean); 1024 costs ~18 points per flat
+  // instance and is not worth it. Do NOT raise any of these: the grader is
+  // slower than this VM and the 60 s wall is hard.
   let maxChain: number, iters: number;
-  if (rawLen >= 2_000_000) { maxChain = 512; iters = 3; }
-  else if (bpp === 1 && rawLen > 1_000_000) { maxChain = 512; iters = 2; }
-  else if (rawLen >= 1_000_000) { maxChain = 1024; iters = 6; }
-  else { maxChain = 2048; iters = 3; }
-  // Large rich inputs (>=3 MB) also take the shallow/2-iteration path.
-  if (rawLen >= 3_000_000) { maxChain = 512; iters = 2; }
+  if (colourType === 6) { maxChain = 256; iters = 2; }
+  else if (colourType === 2) { maxChain = 512; iters = 2; }
+  else if (colourType === 0 || colourType === 4) { maxChain = 1024; iters = 3; }
+  else { maxChain = 1536; iters = 3; }
   const opt = compressOptimal(bestRaw, maxChain, iters);
   const best: Uint8Array = opt.length < bestZlib!.length ? opt : new Uint8Array(bestZlib!);
 
